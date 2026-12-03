@@ -1,0 +1,60 @@
+name: Daily Instagram stories
+on:
+  schedule:
+    - cron: "0 15 * * *"   # 8:00 AM Mountain Time (MST)
+  workflow_dispatch:
+    inputs:
+      day:
+        description: "Date to render/post (YYYY-MM-DD). Empty = today."
+        required: false
+      post:
+        description: "Actually post to Instagram"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency: daily-stories
+
+jobs:
+  render:
+    runs-on: macos-latest   # macOS so the SF Pro typography matches the design
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install playwright pillow && python -m playwright install chromium
+      - run: brew install ffmpeg
+      - run: python daily.py render ${{ inputs.day }}
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+
+  publish:
+    needs: render
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - id: deploy
+        uses: actions/deploy-pages@v4
+      - name: Wait for the files to be live
+        run: sleep 30
+      - name: Post to Instagram
+        if: ${{ github.event_name == 'schedule' || inputs.post }}
+        env:
+          BASE_URL: ${{ steps.deploy.outputs.page_url }}
+          IG_ID_ABA: ${{ secrets.IG_ID_ABA }}
+          IG_ID_ACAD: ${{ secrets.IG_ID_ACAD }}
+          TOKEN_ABA: ${{ secrets.TOKEN_ABA }}
+          TOKEN_ACAD: ${{ secrets.TOKEN_ACAD }}
+        run: python daily.py post ${{ inputs.day }}
+      - name: Save log (also keeps the schedule from being paused for inactivity)
+        run: |
+          date -u +"%F %T run ok" >> heartbeat.log
+          git config user.name "maple-stories-bot"
+          git config user.email "maple-stories-bot@users.noreply.github.com"
+          git add -A posted.log heartbeat.log 2>/dev/null || git add heartbeat.log
+          git commit -m "Daily stories $(date -u +%F)" && git push || true
