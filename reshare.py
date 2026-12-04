@@ -1,68 +1,76 @@
-"""Automatic daily reshares: 2 per account per day, from well-known ABA / autism organizations.
+"""Automatic daily reshares: 2 per account per day, from well-known ABA / autism organizations' articles.
 
   python reshare.py render [YYYY-MM-DD]       -> picks 2 recent posts per account, renders credited story cards
                                                 into site/<date>/ plus site/<date>/reshare.json
   python reshare.py post <slot> [YYYY-MM-DD]  -> publishes reshare #slot (1 or 2) for both accounts
 
-Uses Instagram's Business Discovery API (public posts of other business accounts). Each card shows the
-original post with the author's @handle on it, like Instagram's own "Add to story" reshare."""
+Reads each organization's public RSS feed and shares an article headline as a credited story card
+(Instagram's API does not let this app read other accounts' posts)."""
 import sys, os, json, re, html, base64, datetime, urllib.request, urllib.parse, urllib.error
 import daily
 
-SOURCES = ["hopebridge360", "actionbehaviorcenters", "bluesprigautism", "centriaautism",
-           "learn.behavioral", "kyo_care", "autismspeaks"]
-SKIP = re.compile(r"hiring|job|career|apply now|join our team|salary|bonus|now open in|grand opening|location|"
-                  r"pricing|\$\d|giveaway|contest|vote|nominat", re.I)
+# (name, site, RSS feed). Articles only: we share the headline with full credit, never their images.
+FEEDS = {
+    "learn": ("LEARN Behavioral", "learnbehavioral.com", "https://learnbehavioral.com/feed/"),
+    "apm": ("Autism Parenting Magazine", "autismparentingmagazine.com", "https://www.autismparentingmagazine.com/feed/"),
+    "society": ("Autism Society", "autismsociety.org", "https://autismsociety.org/feed/"),
+    "kyo": ("Kyo", "kyocare.com", "https://www.kyocare.com/feed/"),
+    "bluesprig": ("BlueSprig", "bluesprigautism.com", "https://www.bluesprigautism.com/feed/"),
+    "bacb": ("BACB", "bacb.com", "https://www.bacb.com/feed/"),
+}
+SOURCES = {"aba": ["learn", "apm", "society", "kyo", "bluesprig"],
+           "acad": ["bacb", "learn", "apm", "society", "kyo"]}
+SKIP = re.compile(r"hiring|job|career|apply|join our team|salary|bonus|now open|grand opening|location|"
+                  r"pricing|\$\d|giveaway|contest|vote|nominat|board of directors|fee|webinar registration|"
+                  r"drosophila|mice|mouse|near [A-Z]|in [A-Z][a-z]+,? [A-Z]{2}\b", re.I)
 
-def g(path, **p):
+def candidates(key):
+    name, site, url = FEEDS[key]
     try:
-        with urllib.request.urlopen(f"{daily.G}/{path}?{urllib.parse.urlencode(p)}", timeout=60) as r:
-            return json.load(r)
-    except urllib.error.HTTPError as e:
-        print("skip:", e.read().decode()[:200]); return {}
-
-def candidates(ig, tok, handle):
-    f = (f"business_discovery.username({handle})"
-         "{username,media.limit(12){id,media_type,media_url,thumbnail_url,caption,timestamp,"
-         "children{media_type,media_url}}}")
-    bd = g(ig, fields=f, access_token=tok).get("business_discovery") or {}
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        xml = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", "ignore")
+    except Exception as e:
+        print("skip feed", key, e); return []
     out = []
-    for m in (bd.get("media") or {}).get("data", []):
-        cap = m.get("caption") or ""
-        if SKIP.search(cap): continue
-        url = m.get("media_url") if m.get("media_type") == "IMAGE" else None
-        if m.get("media_type") == "CAROUSEL_ALBUM":
-            kids = [c for c in (m.get("children") or {}).get("data", []) if c.get("media_type") == "IMAGE"]
-            url = kids[0]["media_url"] if kids else None
-        if m.get("media_type") == "VIDEO":
-            url = m.get("thumbnail_url")
-        if url:
-            out.append({"id": m["id"], "handle": bd.get("username", handle), "url": url,
-                        "caption": cap, "ts": m.get("timestamp", "")})
+    for it in re.findall(r"<item>(.*?)</item>", xml, re.S):
+        t = re.search(r"<title>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</title>", it, re.S)
+        l = re.search(r"<link>(.*?)</link>", it, re.S)
+        if not t or not l: continue
+        title = html.unescape(re.sub(r"<.*?>", "", t.group(1))).strip()
+        if SKIP.search(title): continue
+        out.append({"id": l.group(1).strip(), "title": title, "name": name, "site": site, "handle": site})
     return out
 
 def card(item, brand):
-    img = urllib.request.urlopen(item["url"], timeout=60).read()
-    src = "data:image/jpeg;base64," + base64.b64encode(img).decode()
-    cap = re.sub(r"#\w+|@\w[\w.]*|\s+", " ", item["caption"]).strip()
-    cap = (cap[:150].rsplit(" ", 1)[0] + "…") if len(cap) > 150 else cap
-    name = daily_brand(brand)
+    accent = daily.ACCENTS[hash(item["id"]) % 4]
+    title = item["title"]
+    fs = 84 if len(title) < 60 else 70 if len(title) < 90 else 58
+    me = daily_brand(brand)
+    from engine import LOGO
     return f'''<!DOCTYPE html><html><head><meta charset="utf-8"><style>
 *{{margin:0;box-sizing:border-box}}
-html,body{{width:1080px;height:1920px;overflow:hidden;font-family:-apple-system,"SF Pro Display","Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased}}
-#bg{{position:absolute;inset:-80px;background:url({src}) center/cover;filter:blur(60px) brightness(.75)}}
-.wrap{{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 90px}}
-.post{{width:900px;background:#fff;border-radius:40px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.35)}}
-.head{{display:flex;align-items:center;gap:20px;padding:30px 36px;font-size:36px;font-weight:700;color:#111}}
-.av{{width:64px;height:64px;border-radius:50%;background:linear-gradient(135deg,#f9ce34,#ee2a7b,#6228d7)}}
-.post img{{display:block;width:100%;max-height:1000px;object-fit:cover}}
-.cap{{padding:28px 36px 36px;font-size:30px;line-height:1.4;color:#333}}
-.via{{margin-top:44px;color:#fff;font-size:34px;font-weight:600;text-align:center;opacity:.95}}
-</style></head><body><div id="bg"></div><div class="wrap"><div class="post">
-<div class="head"><div class="av"></div>@{html.escape(item["handle"])}</div>
-<img src="{src}">{f'<div class="cap">{html.escape(cap)}</div>' if cap else ''}</div>
-<div class="via">Shared by {html.escape(name)} · credit @{html.escape(item["handle"])}</div>
-</div></body></html>'''
+html,body{{width:1080px;height:1920px;overflow:hidden;background:#FAF6EF;font-family:-apple-system,"SF Pro Display","Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased;color:#1f2a1c}}
+.blob{{position:absolute;border-radius:50%;filter:blur(110px);opacity:.28}}
+.wrap{{position:absolute;inset:0;padding:0 84px;display:flex;flex-direction:column;justify-content:center}}
+.k{{font-size:32px;font-weight:800;letter-spacing:4px;color:{accent};text-align:center;margin-bottom:40px}}
+.card{{background:#fff;border-radius:44px;padding:64px 60px;box-shadow:0 24px 60px rgba(31,42,28,.12)}}
+.src{{display:flex;align-items:center;gap:22px;font-size:38px;font-weight:800}}
+.ic{{width:76px;height:76px;border-radius:22px;background:{accent};color:#fff;display:flex;align-items:center;justify-content:center;font-size:40px;font-weight:850}}
+.src small{{display:block;font-size:28px;font-weight:500;color:#6b7568}}
+h1{{font-size:{fs}px;line-height:1.1;letter-spacing:-1px;margin:48px 0 44px;font-weight:850}}
+.read{{font-size:32px;color:#4d584a}} .read b{{color:{accent}}}
+.foot{{position:absolute;left:0;right:0;bottom:250px;display:flex;align-items:center;justify-content:center;gap:18px;font-size:30px;color:#5d6759}}
+.foot img{{width:70px;height:70px;border-radius:50%;background:#fff}}
+</style></head><body>
+<div class="blob" style="width:760px;height:760px;background:{accent};left:-260px;top:-160px"></div>
+<div class="blob" style="width:640px;height:640px;background:#4E9A47;right:-240px;bottom:120px"></div>
+<div class="wrap"><div class="k">WORTH A READ</div><div class="card">
+<div class="src"><div class="ic">{html.escape(item["name"][0])}</div><div>{html.escape(item["name"])}<small>{html.escape(item["site"])}</small></div></div>
+<h1>{html.escape(title)}</h1>
+<div class="read">Full article by {html.escape(item["name"])} at <b>{html.escape(item["site"])}</b></div>
+</div></div>
+<div class="foot"><img src="{LOGO}">Shared by {html.escape(me)}</div>
+</body></html>'''
 
 def daily_brand(b):
     return {"aba": "Maple Street ABA", "acad": "Maple Street Academy"}[b]
@@ -70,20 +78,17 @@ def daily_brand(b):
 def render(day):
     from playwright.sync_api import sync_playwright
     accounts = {"aba": ("IG_ID_ABA", "TOKEN_ABA"), "acad": ("IG_ID_ACAD", "TOKEN_ACAD")}
-    if not all(os.environ.get(v) for p in accounts.values() for v in p):
-        print("no Instagram credentials: reshares skipped"); return
     used = open("posted.log").read() if os.path.exists("posted.log") else ""
     out = f"site/{day}"; os.makedirs(out, exist_ok=True)
     d = (day - daily.START).days
     plan, taken = {}, set()
-    for b, (iv, tv) in accounts.items():
-        ig, tok = os.environ[iv], os.environ[tv]
-        # rotate which organizations each account starts with, so the two accounts differ
-        order = SOURCES[(2 * d + (b == "acad") * 3) % len(SOURCES):] + SOURCES[:(2 * d + (b == "acad") * 3) % len(SOURCES)]
+    for b in accounts:
+        src = SOURCES[b]
+        order = src[d % len(src):] + src[:d % len(src)]  # rotate which organization leads each day
         picks = []
-        for h in order:
+        for k in order:
             if len(picks) == 2: break
-            for c in candidates(ig, tok, h):
+            for c in candidates(k):
                 if c["id"] in used or c["id"] in taken: continue
                 picks.append(c); taken.add(c["id"]); break  # max 1 per organization per day
         plan[b] = picks
@@ -93,10 +98,10 @@ def render(day):
     for b, picks in plan.items():
         meta[b] = []
         for i, c in enumerate(picks, 1):
-            pg.set_content(card(c, b)); pg.wait_for_load_state("networkidle"); pg.wait_for_timeout(300)
+            pg.set_content(card(c, b)); pg.wait_for_timeout(300)
             f = f"reshare-{b}-{i}.jpg"
             pg.screenshot(path=f"{out}/{f}", type="jpeg", quality=92)
-            meta[b].append({"file": f, "src": c["id"], "handle": c["handle"]})
+            meta[b].append({"file": f, "src": c["id"], "handle": c["site"]})
     br.close(); pw.stop()
     json.dump(meta, open(f"{out}/reshare.json", "w"))
     print("reshares rendered", meta)
@@ -113,7 +118,7 @@ def post(slot, day):
         if f"{day} {b} reshare{slot} " in done: print("already posted", b, slot); continue
         ig, tok = os.environ[f"IG_ID_{b.upper()}"], os.environ[f"TOKEN_{b.upper()}"]
         mid = daily.publish(ig, tok, "image", f"{base}/{day}/{it['file']}")
-        log.append(f"{day} {b} reshare{slot} {mid} src={it['src']} @{it['handle']}")
+        log.append(f"{day} {b} reshare{slot} {mid} src={it['src']} {it['handle']}")
         print("posted", log[-1])
     if log:
         with open("posted.log", "a") as fh: fh.write("\n".join(log) + "\n")
