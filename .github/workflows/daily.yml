@@ -29,13 +29,6 @@ jobs:
       - run: pip install playwright pillow && python -m playwright install chromium
       - run: brew install ffmpeg
       - run: python daily.py render ${{ inputs.day }}
-      - name: Pick and render today's 2 reshares per account
-        env:
-          IG_ID_ABA: ${{ secrets.IG_ID_ABA }}
-          IG_ID_ACAD: ${{ secrets.IG_ID_ACAD }}
-          TOKEN_ABA: ${{ secrets.TOKEN_ABA }}
-          TOKEN_ACAD: ${{ secrets.TOKEN_ACAD }}
-        run: python reshare.py render ${{ inputs.day }} || echo "reshare render failed; own stories still go out"
       - uses: actions/upload-pages-artifact@v3
         with: { path: site }
 
