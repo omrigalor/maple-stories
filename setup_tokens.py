@@ -1,5 +1,5 @@
 """One-time setup. Run in Terminal:  python3 ~/sites/maple-stories/setup_tokens.py
-Paste the values when asked (they are hidden as you type). Nothing is printed or saved locally:
+Copies values from the clipboard when asked. Nothing is printed or saved locally:
 it turns your short-lived token into permanent Page tokens and stores them as GitHub secrets."""
 import getpass, json, subprocess, urllib.request, urllib.parse
 
@@ -11,8 +11,13 @@ def get(path, **p):
     with urllib.request.urlopen(f"{G}/{path}?{urllib.parse.urlencode(p)}", timeout=60) as r:
         return json.load(r)
 
-secret = getpass.getpass("App secret (App settings > Basic > Show): ").strip()
-short = getpass.getpass("Access token from Graph API Explorer: ").strip()
+def clip(msg):
+    input(msg)
+    return subprocess.run(["pbpaste"], capture_output=True, text=True).stdout.strip()
+
+short = clip("1) In the Graph API Explorer tab, click the copy icon next to the Access Token, then press Enter here... ")
+secret = clip("2) In the App settings tab, click Show next to App secret, copy it, then press Enter here... ")
+subprocess.run(["pbcopy"], input="", text=True)  # wipe the clipboard
 long_user = get("oauth/access_token", grant_type="fb_exchange_token", client_id=APP_ID,
                 client_secret=secret, fb_exchange_token=short)["access_token"]
 pages = get("me/accounts", fields="name,access_token,instagram_business_account{username}",
