@@ -72,8 +72,11 @@ def post(day):
         print("Instagram credentials not set yet: rendered only, nothing posted."); return
     if not plan(day):
         print("no content planned for", day); return
+    done = open("posted.log").read() if os.path.exists("posted.log") else ""
     log = []
     for b, (idv, tokv) in accounts.items():
+        if f"{day} {b} video" in done:
+            print("already posted", day, b); continue
         ig, tok = os.environ[idv], os.environ[tokv]
         for kind, f in (("image", f"{b}-static.jpg"), ("video", f"{b}-video.mp4")):
             mid = publish(ig, tok, kind, f"{base}/{day}/{f}")
