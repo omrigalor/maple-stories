@@ -22,7 +22,8 @@ SOURCES = {"aba": ["learn", "apm", "society", "kyo", "bluesprig"],
            "acad": ["bacb", "learn", "apm", "society", "kyo"]}
 SKIP = re.compile(r"hiring|job|career|apply|join our team|salary|bonus|now open|grand opening|location|"
                   r"pricing|\$\d|giveaway|contest|vote|nominat|board of directors|fee|webinar registration|"
-                  r"drosophila|mice|mouse|near [A-Z]|in [A-Z][a-z]+,? [A-Z]{2}\b", re.I)
+                  r"drosophila|mice|mouse|ribbon|cutting|learning center|clinic|near ", re.I)
+PLACE = re.compile(r"[A-Z][a-z]+,? [A-Z]{2}\b")  # "Grand Rapids, MI"
 
 def candidates(key):
     name, site, url = FEEDS[key]
@@ -37,7 +38,7 @@ def candidates(key):
         l = re.search(r"<link>(.*?)</link>", it, re.S)
         if not t or not l: continue
         title = html.unescape(re.sub(r"<.*?>", "", t.group(1))).strip()
-        if SKIP.search(title): continue
+        if SKIP.search(title) or PLACE.search(title): continue
         out.append({"id": l.group(1).strip(), "title": title, "name": name, "site": site, "handle": site})
     return out
 
