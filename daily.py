@@ -44,7 +44,7 @@ def render(day):
     r.close()
     print("rendered", sorted(os.listdir(out)))
 
-G = "https://graph.facebook.com/v21.0"
+G = "https://graph.facebook.com/v24.0"
 def api(method, path, **params):
     data = urllib.parse.urlencode(params).encode()
     url = f"{G}/{path}" + ("" if method == "POST" else "?" + data.decode())

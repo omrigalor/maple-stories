@@ -1,0 +1,32 @@
+"""One-time setup. Run in Terminal:  python3 ~/sites/maple-stories/setup_tokens.py
+Paste the values when asked (they are hidden as you type). Nothing is printed or saved locally:
+it turns your short-lived token into permanent Page tokens and stores them as GitHub secrets."""
+import getpass, json, subprocess, urllib.request, urllib.parse
+
+APP_ID = "1483959363662944"
+G = "https://graph.facebook.com/v24.0"
+PAGES = {"aba": "Maple Street ABA", "acad": "Maple Street Academy"}
+
+def get(path, **p):
+    with urllib.request.urlopen(f"{G}/{path}?{urllib.parse.urlencode(p)}", timeout=60) as r:
+        return json.load(r)
+
+secret = getpass.getpass("App secret (App settings > Basic > Show): ").strip()
+short = getpass.getpass("Access token from Graph API Explorer: ").strip()
+long_user = get("oauth/access_token", grant_type="fb_exchange_token", client_id=APP_ID,
+                client_secret=secret, fb_exchange_token=short)["access_token"]
+pages = get("me/accounts", fields="name,access_token,instagram_business_account{username}",
+            access_token=long_user, limit=100)["data"]
+found = {}
+for key, name in PAGES.items():
+    pg = next((p for p in pages if p["name"].strip().lower() == name.lower()), None)
+    if not pg or "instagram_business_account" not in pg:
+        raise SystemExit(f"Could not find the '{name}' Page with a linked Instagram. Pages seen: {[p['name'] for p in pages]}")
+    found[key] = (pg["instagram_business_account"]["id"], pg["access_token"], pg["instagram_business_account"].get("username"))
+
+repo = "omrigalor/maple-stories"
+for key, (ig, tok, user) in found.items():
+    subprocess.run(["gh", "secret", "set", f"IG_ID_{key.upper()}", "-R", repo, "-b", ig], check=True)
+    subprocess.run(["gh", "secret", "set", f"TOKEN_{key.upper()}", "-R", repo, "-b", tok], check=True)
+    print(f"✓ Connected @{user}")
+print("All set. Stories will post every day at 8 AM Mountain.")
