@@ -3,7 +3,7 @@
   python daily.py render [YYYY-MM-DD]   -> renders that day's 4 files into site/<date>/
   python daily.py post   [YYYY-MM-DD]   -> publishes them via the Instagram Graph API
 
-Day 1 = 2026-12-04. Each account gets 1 still (statement) + 1 motion video per day, for 89 days."""
+Day 1 = 2026-12-04. Each account posts 1 story per day (still and motion video alternate), for 89 days."""
 import sys, os, json, time, datetime, urllib.request, urllib.parse
 from zoneinfo import ZoneInfo
 
@@ -77,10 +77,13 @@ def post(day):
     done = open("posted.log").read() if os.path.exists("posted.log") else ""
     log = []
     for b, (idv, tokv) in accounts.items():
-        if f"{day} {b} video" in done:
+        # One of our own per account per day (alternating still / video); the other story slots
+        # are for resharing well-known ABA companies' stories by hand (see RESHARE.md).
+        kinds = (("image", f"{b}-static.jpg"),) if day.toordinal() % 2 == 0 else (("video", f"{b}-video.mp4"),)
+        if any(f"{day} {b} {k}" in done for k, _ in kinds):
             print("already posted", day, b); continue
         ig, tok = os.environ[idv], os.environ[tokv]
-        for kind, f in (("image", f"{b}-static.jpg"), ("video", f"{b}-video.mp4")):
+        for kind, f in kinds:
             mid = publish(ig, tok, kind, f"{base}/{day}/{f}")
             log.append(f"{day} {b} {kind} {mid}")
             print("posted", log[-1])
