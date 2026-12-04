@@ -33,5 +33,5 @@ jobs:
         run: |
           git config user.name "maple-stories-bot"
           git config user.email "maple-stories-bot@users.noreply.github.com"
-          git pull --rebase -q || true
-          git add posted.log && git commit -m "Reshares $(date -u +%F)" && git push || true
+          git add posted.log && git commit -m "Reshares $(date -u +%F)" || exit 0
+          git pull --rebase -q && git push

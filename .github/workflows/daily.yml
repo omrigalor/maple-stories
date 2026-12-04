@@ -63,6 +63,6 @@ jobs:
           date -u +"%F %T run ok" >> heartbeat.log
           git config user.name "maple-stories-bot"
           git config user.email "maple-stories-bot@users.noreply.github.com"
-          git pull --rebase -q || true
           git add -A posted.log heartbeat.log 2>/dev/null || git add heartbeat.log
-          git commit -m "Daily stories $(date -u +%F)" && git push || true
+          git commit -m "Daily stories $(date -u +%F)" || exit 0
+          git pull --rebase -q && git push
