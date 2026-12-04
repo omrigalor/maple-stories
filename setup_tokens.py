@@ -1,15 +1,20 @@
 """One-time setup. Run in Terminal:  python3 ~/sites/maple-stories/setup_tokens.py
 Copies values from the clipboard when asked. Nothing is printed or saved locally:
 it turns your short-lived token into permanent Page tokens and stores them as GitHub secrets."""
-import getpass, json, subprocess, urllib.request, urllib.parse
+import getpass, json, ssl, subprocess, urllib.request, urllib.parse, urllib.error
+import certifi
+CTX = ssl.create_default_context(cafile=certifi.where())
 
 APP_ID = "1483959363662944"
 G = "https://graph.facebook.com/v24.0"
 PAGES = {"aba": "Maple Street ABA", "acad": "Maple Street Academy"}
 
 def get(path, **p):
-    with urllib.request.urlopen(f"{G}/{path}?{urllib.parse.urlencode(p)}", timeout=60) as r:
-        return json.load(r)
+    try:
+        with urllib.request.urlopen(f"{G}/{path}?{urllib.parse.urlencode(p)}", timeout=60, context=CTX) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        raise SystemExit("Meta said: " + json.loads(e.read()).get("error", {}).get("message", "unknown error"))
 
 def clip(msg):
     input(msg)
