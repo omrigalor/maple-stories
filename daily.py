@@ -20,11 +20,13 @@ def plan(day):
     from bank_big import ABA_BIG, ACAD_BIG
     vids = {"aba": ABA[1:] + ABA2, "acad": ACAD[1:] + ACAD2}
     stills = {"aba": ABA_BIG, "acad": ACAD_BIG}
-    i = (day - START).days
-    if i < 0 or i >= len(stills["aba"]):
+    d = (day - START).days
+    if d < 0:
         return None
+    n = len(stills["aba"])
+    i = d % n  # after the last day, start again from day 1 (with shifted colors), forever
     return {b: {"static": stills[b][i], "video": vids[b][i],
-                "accent_s": ACCENTS[i % 4], "accent_v": ACCENTS[(i + 2) % 4]} for b in ("aba", "acad")}
+                "accent_s": ACCENTS[(i + d // n) % 4], "accent_v": ACCENTS[(i + 2 + d // n) % 4]} for b in ("aba", "acad")}
 
 def render(day):
     from engine import Renderer
